@@ -300,3 +300,22 @@ def handles_propagate[**P, T, E](
             return Err(typed_error.error)
 
     return wrapper
+
+
+def catches_any[**P, T](
+    func: Callable[P, T]
+) -> Callable[P, Result[T, Exception]]:
+    @wraps(func)
+    def wrapper(
+        *args: P.args,
+        **kwargs: P.kwargs,
+    ) -> Result[T, Exception]:
+        try:
+            ok = func(*args, **kwargs)
+            return Ok(ok)
+        except Exception as e:
+            return Err(e)
+
+    return wrapper
+
+

@@ -8,6 +8,7 @@ from pyconstructs.pyresult import (
     PropagateError,
     Result,
     UnwrapError,
+    catches_any
 )
 
 
@@ -91,3 +92,13 @@ def test_pattern_matching() -> None:
 
     assert identify(Ok(123)) == "Success: 123"
     assert identify(Err("oops")) == "Failure: oops"
+
+
+def test_catches_any() -> None:
+    @catches_any
+    def catch(a: str) -> int:
+        return int(a)
+
+    assert catch('2') == Ok(2)
+    assert catch("a").is_err()
+
