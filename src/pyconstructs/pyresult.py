@@ -296,7 +296,7 @@ def handles_propagate[**P, T, E](
         except PropagateError:
             # Exception handlers cannot preserve generic type information.
             # Tell the type checker which error type this function expects.
-            typed_error = cast(PropagateError[E], sys.exception)
+            typed_error = cast(PropagateError[E], sys.exception())
             return Err(typed_error.error)
 
     return wrapper

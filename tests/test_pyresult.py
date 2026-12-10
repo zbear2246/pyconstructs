@@ -2,7 +2,7 @@ from typing import cast
 
 import pytest
 
-from custom_types.pyresult import (
+from pyconstructs.pyresult import (
     Err,
     Ok,
     PropagateError,
