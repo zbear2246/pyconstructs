@@ -51,6 +51,7 @@ else:
 | `unwrap_or(default)` | Returns the success value or a fallback value. |
 | `unwrap_or_else(func)` | Returns the success value or computes a fallback using the error. |
 | `propagate()` | Returns the success value or propagates the error. |
+| `map_err(func)` | Transforms the error inside an `Err` without affecting an `Ok`. |
 
 #### Error propagation
 
@@ -89,9 +90,40 @@ print(parse_and_double("hello"))  # Err(error='Invalid number')
 
 `@handles_propagate` catches that exception and converts it back into an `Err`. Other exceptions are allowed to propagate normally.
 
+#### Error mapping
+
+The `map_err()` method allows you to transform the error contained in an `Err` without having to manually check the result.
+
+It accepts a function that receives the original error and returns its replacement.
+
+```python
+from pyconstructs.pyresult import Err, Ok
+
+
+result = Err("something went wrong")
+
+mapped = result.map_err(str.upper)
+
+print(mapped)  # Err(error='SOMETHING WENT WRONG')
+
+
+# Successful results are left unchanged.
+result = Ok(42)
+
+mapped = result.map_err(str.upper)
+
+print(mapped)  # Ok(value=42)
+```
+
+When called on an `Ok`, `map_err()` returns the original result unchanged. When called on an `Err`, it returns a new `Err` containing the transformed error.
+
+Exceptions raised by the transformation function are allowed to propagate normally.
+
 #### Exception conversion
 
 The `@catches` decorator converts specified exceptions into `Err` values.
+
+Instead of writing a `try/except` block inside every function, you can write the function normally and let the decorator handle the conversion.
 
 ```python
 from pyconstructs.pyresult import catches
@@ -106,7 +138,68 @@ print(parse_integer("123"))  # Ok(value=123)
 print(parse_integer("abc"))  # Err(error=ValueError(...))
 ```
 
+Multiple exception types can also be specified:
+
+```python
+@catches(ValueError, TypeError)
+def parse_integer(value: str | None) -> int:
+    return int(value)
+```
+
 Only the specified exception types are caught. Unexpected exceptions continue propagating normally.
+
+The decorator also preserves the original function's parameter and return type information through its generic typing.
+
+#### Optional values
+
+The `from_optional()` helper provides a convenient way to convert an optional value (`T | None`) into a `Result[T, E]`.
+
+Instead of manually checking whether a value is `None`, you can pass it directly to `from_optional()` along with the error you want returned.
+
+```python
+from pyconstructs.pyresult import Err, Ok, from_optional
+
+
+def get_username(user_id: int) -> str | None:
+    users = {
+        1: "Zach",
+        2: "John",
+    }
+
+    return users.get(user_id)
+
+
+result = from_optional(
+    get_username(1),
+    "User not found",
+)
+
+print(result)  # Ok(value='Zach')
+
+
+result = from_optional(
+    get_username(999),
+    "User not found",
+)
+
+print(result)  # Err(error='User not found')
+```
+
+The second argument can be any error value, including an exception instance:
+
+```python
+result = from_optional(
+    get_username(999),
+    LookupError("User not found"),
+)
+```
+
+The behavior is straightforward:
+
+- If the value is not `None`, it returns `Ok(value)`.
+- If the value is `None`, it returns `Err(error)`.
+
+Importantly, `from_optional()` checks specifically for `None`, not truthiness. Values such as `0`, `False`, and empty strings are still valid `Ok` values.
 
 ## Project Philosophy
 
@@ -148,10 +241,14 @@ Currently implemented:
 
 - [x] Rust-inspired `Result`
   - [x] `Ok` and `Err` variants
+  - [x] Immutable result values
   - [x] Result inspection
   - [x] Value unwrapping and fallback methods
   - [x] Error propagation
+  - [x] Error mapping
   - [x] Exception conversion
+  - [x] Optional value conversion
+  - [x] Structural pattern matching
 
 More constructs and ideas will be added as the project grows.
 
