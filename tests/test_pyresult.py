@@ -2,15 +2,7 @@ from typing import cast
 
 import pytest
 
-from pyconstructs.pyresult import (
-    Err,
-    Ok,
-    PropagateError,
-    Result,
-    UnwrapError,
-    catches_any
-)
-
+from pyconstructs.pyresult import Err, Ok, PropagateError, Result, UnwrapError, catches
 
 # Give Pyright the missing generic type information.
 _PROPAGATE_ERROR_STR = cast(
@@ -94,11 +86,14 @@ def test_pattern_matching() -> None:
     assert identify(Err("oops")) == "Failure: oops"
 
 
-def test_catches_any() -> None:
-    @catches_any
+def test_catches() -> None:
+    @catches(ValueError)
     def catch(a: str) -> int:
         return int(a)
 
-    assert catch('2') == Ok(2)
-    assert catch("a").is_err()
+    assert catch("24342") == Ok(24342)
+    assert catch("foot").is_err()
+    with pytest.raises(TypeError):
+        catch(None) # type: ignore
+
 

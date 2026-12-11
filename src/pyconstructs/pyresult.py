@@ -302,20 +302,28 @@ def handles_propagate[**P, T, E](
     return wrapper
 
 
-def catches_any[**P, T](
-    func: Callable[P, T]
-) -> Callable[P, Result[T, Exception]]:
-    @wraps(func)
-    def wrapper(
-        *args: P.args,
-        **kwargs: P.kwargs,
-    ) -> Result[T, Exception]:
-        try:
-            ok = func(*args, **kwargs)
-            return Ok(ok)
-        except Exception as e:
-            return Err(e)
+def catches[**P, T](
+    *exceptions: type[Exception],
+) -> Callable[[Callable[P, T]], Callable[P, Result[T, Exception]]]:
 
-    return wrapper
+    def decorator(
+        func: Callable[P, T]
+    ) -> Callable[P, Result[T, Exception]]:
+
+        @wraps(func)
+        def wrapper(
+            *args: P.args,
+            **kwargs: P.kwargs
+        ) -> Result[T, Exception]:
+
+            try:
+                ok = func(*args, **kwargs)
+                return Ok(ok)
+            except Exception as e:
+                if not isinstance(e, exceptions):
+                    raise
+                return Err(e)
+        return wrapper
+    return decorator
 
 
