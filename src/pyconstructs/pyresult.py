@@ -204,6 +204,15 @@ class _Result[T, E]:
             return func(self.error)
         raise TypeError("Neither Ok nor Err")
 
+    def map_err[F](self, func: Callable[[E], F]) -> Result[T, F]:
+        if isinstance(self, Ok):
+            return self
+        if isinstance(self, Err):
+            return Err(func(self.error))
+
+        raise TypeError("Neither Ok or Err")
+
+
 
 @dataclass(frozen=True)
 class Ok[T](_Result[T, Never]):
@@ -302,19 +311,19 @@ def handles_propagate[**P, T, E](
     return wrapper
 
 
-def catches[**P, T](
-    *exceptions: type[Exception],
-) -> Callable[[Callable[P, T]], Callable[P, Result[T, Exception]]]:
+def catches[**P, T, E](
+    *exceptions: type[E],
+) -> Callable[[Callable[P, T]], Callable[P, Result[T, type[E]]]]:
 
     def decorator(
         func: Callable[P, T]
-    ) -> Callable[P, Result[T, Exception]]:
+    ) -> Callable[P, Result[T, type[E]]]:
 
         @wraps(func)
         def wrapper(
             *args: P.args,
             **kwargs: P.kwargs
-        ) -> Result[T, Exception]:
+        ) -> Result[T, type[E]]:
 
             try:
                 ok = func(*args, **kwargs)
