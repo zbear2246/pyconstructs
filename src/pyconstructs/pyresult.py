@@ -205,13 +205,30 @@ class _Result[T, E]:
         raise TypeError("Neither Ok nor Err")
 
     def map_err[F](self, func: Callable[[E], F]) -> Result[T, F]:
+        """Transform the error value while leaving successful results unchanged.
+
+        If this is an Ok, it is returned unchanged. If this is an Err,
+        func is applied to its error and a new Err is returned.
+
+        Args:
+            func: A function that transforms the error value.
+
+        Returns:
+            The original Ok, or a new Err containing the transformed error.
+
+        Raises:
+            Any exception raised by func will propagate normally.
+
+        Example:
+            >>> Err("something went wrong").map_err(str.upper)
+            Err(error='SOMETHING WENT WRONG')
+        """
         if isinstance(self, Ok):
             return self
         if isinstance(self, Err):
             return Err(func(self.error))
 
         raise TypeError("Neither Ok or Err")
-
 
 
 @dataclass(frozen=True)
@@ -313,17 +330,12 @@ def handles_propagate[**P, T, E](
 
 def catches[**P, T, E](
     *exceptions: type[E],
-) -> Callable[[Callable[P, T]], Callable[P, Result[T, type[E]]]]:
+) -> Callable[[Callable[P, T]], Callable[P, Result[T, E]]]:
 
-    def decorator(
-        func: Callable[P, T]
-    ) -> Callable[P, Result[T, type[E]]]:
+    def decorator(func: Callable[P, T]) -> Callable[P, Result[T, E]]:
 
         @wraps(func)
-        def wrapper(
-            *args: P.args,
-            **kwargs: P.kwargs
-        ) -> Result[T, type[E]]:
+        def wrapper(*args: P.args, **kwargs: P.kwargs) -> Result[T, E]:
 
             try:
                 ok = func(*args, **kwargs)
@@ -332,7 +344,14 @@ def catches[**P, T, E](
                 if not isinstance(e, exceptions):
                     raise
                 return Err(e)
+
         return wrapper
+
     return decorator
 
 
+def from_optional[T, E](value: T | None, err: E) -> Result[T, E]:
+    if value is None:
+        return Err(err)
+
+    return Ok(value)
