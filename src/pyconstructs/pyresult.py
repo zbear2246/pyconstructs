@@ -22,7 +22,7 @@ Example:
 """
 
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import wraps
 from typing import Callable, Never, cast
 
@@ -206,6 +206,8 @@ class _Result[T, E]:
 
     def map[O](self, func: Callable[[T], O]) -> Result[O, E]:
         """Transform the Ok value while leaving error results unchanged"""
+
+
         if isinstance(self, Err):
             return self
         if isinstance(self, Ok):
@@ -240,15 +242,15 @@ class _Result[T, E]:
         raise TypeError("Neither Ok or Err")
 
 
-    def and_then[O](self, func: Callable[[T], Result[O, E]]) -> Result[O, E]:
+    def and_then[O, F](self, func: Callable[[T], Result[O, F]]) -> Result[O, E | F]:
         if isinstance(self, Err):
             return self
 
         if isinstance(self, Ok):
             return func(self.value)
 
-        raise TypeError("Neither Ok or Err")
 
+        raise TypeError("Neither Ok or Err")
 
 
 
@@ -442,7 +444,10 @@ class Err[E](_Result[Never, E]):
         'file not found'
     """
 
-    error: E
+    error: E = field(init=False)
+
+    def __init__(self, error: E) -> None:
+        object.__setattr__(self, "error", error)
 
 
 # Use this in type hints: "this returns an Ok of T or an Err of E".

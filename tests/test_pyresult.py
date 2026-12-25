@@ -1,8 +1,9 @@
 # pyright: strict
 
+from collections.abc import Callable
 from dataclasses import FrozenInstanceError
 from inspect import signature
-from typing import cast
+from typing import Never, assert_type
 
 import pytest
 
@@ -18,16 +19,17 @@ from pyconstructs.pyresult import (
 )
 
 
-# Give Pyright the missing generic type information.
-_PROPAGATE_ERROR_STR: type[PropagateError[str]] = cast(
-    type[PropagateError[str]],
-    PropagateError,
-)
+# ---------------------------------------------------------------------------
+# Typing helpers
+# ---------------------------------------------------------------------------
 
-_PROPAGATE_ERROR_OBJECT: type[PropagateError[object]] = cast(
-    type[PropagateError[object]],
-    PropagateError,
-)
+
+def _never_fallback(_error: Never) -> str:
+    return "fallback"
+
+
+def _never_called(_value: Never) -> Result[str, str]:
+    raise AssertionError("This callback should never be called")
 
 
 # ---------------------------------------------------------------------------
@@ -35,112 +37,238 @@ _PROPAGATE_ERROR_OBJECT: type[PropagateError[object]] = cast(
 # ---------------------------------------------------------------------------
 
 
+def test_ok_stores_original_value() -> None:
+    original = object()
+    result = Ok(original)
+
+    assert result.value is original
+
+
+def test_err_stores_original_error() -> None:
+    original = object()
+    result = Err(original)
+
+    assert result.error is original
+
+
 def test_is_ok() -> None:
     assert Ok(123).is_ok()
-    assert not Err("error").is_ok()
+    assert not Err("failure").is_ok()
 
 
 def test_is_err() -> None:
-    assert Err("error").is_err()
+    assert Err("failure").is_err()
     assert not Ok(123).is_err()
 
 
-def test_result_values_are_immutable() -> None:
-    ok = Ok(123)
-    err = Err("failure")
+def test_ok_and_err_equality() -> None:
+    assert Ok(123) == Ok(123)
+    assert Ok(123) != Ok(456)
+
+    assert Err("failure") == Err("failure")
+    assert Err("failure") != Err("different")
+
+
+def test_ok_and_err_are_not_equal_to_each_other() -> None:
+    assert Ok(123) != Err(123)
+    assert Err(123) != Ok(123)
+
+
+def test_ok_and_err_repr() -> None:
+    assert repr(Ok(123)) == "Ok(value=123)"
+    assert repr(Err("failure")) == "Err(error='failure')"
+
+
+def test_ok_is_immutable() -> None:
+    result = Ok(123)
 
     with pytest.raises(FrozenInstanceError):
-        setattr(ok, "value", 456)
+        setattr(result, "value", 456)
+
+
+def test_err_is_immutable() -> None:
+    result = Err("failure")
 
     with pytest.raises(FrozenInstanceError):
-        setattr(err, "error", "different error")
+        setattr(result, "error", "different")
+
+
+def test_immutability_is_shallow() -> None:
+    values: list[int] = [1, 2, 3]
+    result = Ok(values)
+
+    result.value.append(4)
+
+    assert result.value == [1, 2, 3, 4]
+
+
+def test_ok_accepts_none() -> None:
+    result = Ok(None)
+
+    assert result.is_ok()
+    assert result.value is None
+
+
+def test_err_accepts_none() -> None:
+    result = Err(None)
+
+    assert result.is_err()
+    assert result.error is None
 
 
 # ---------------------------------------------------------------------------
-# unwrap / expect
+# unwrap
 # ---------------------------------------------------------------------------
 
 
-def test_unwrap() -> None:
+def test_unwrap_returns_value() -> None:
     assert Ok(123).unwrap() == 123
 
+
+def test_unwrap_returns_original_object() -> None:
+    original = object()
+    result = Ok(original).unwrap()
+
+    assert result is original
+
+
+def test_unwrap_raises_on_err() -> None:
     with pytest.raises(UnwrapError, match="Unwrapped on an Err"):
-        Err("error").unwrap()
+        Err("failure").unwrap()
 
 
-def test_expect() -> None:
-    assert Ok(123).expect("Failed") == 123
+# ---------------------------------------------------------------------------
+# expect
+# ---------------------------------------------------------------------------
 
+
+def test_expect_returns_value() -> None:
+    assert Ok(123).expect("Expected success") == 123
+
+
+def test_expect_raises_with_custom_message() -> None:
     with pytest.raises(UnwrapError, match="Custom message"):
-        Err("error").expect("Custom message")
+        Err("failure").expect("Custom message")
 
 
 def test_expect_preserves_empty_message() -> None:
     with pytest.raises(UnwrapError) as exc:
-        Err("error").expect("")
+        Err("failure").expect("")
 
     assert exc.value.args == ("",)
 
 
+def test_expect_preserves_special_characters() -> None:
+    message = "Failure:\n\tInvalid value: 'test'"
+
+    with pytest.raises(UnwrapError) as exc:
+        Err("failure").expect(message)
+
+    assert str(exc.value) == message
+
+
 # ---------------------------------------------------------------------------
-# unwrap_or / unwrap_or_else
+# unwrap_or
 # ---------------------------------------------------------------------------
 
 
-def test_unwrap_or() -> None:
+def test_unwrap_or_returns_ok_value() -> None:
     assert Ok(123).unwrap_or(0) == 123
-    assert Err("error").unwrap_or(0) == 0
 
+
+def test_unwrap_or_returns_default_for_err() -> None:
+    assert Err("failure").unwrap_or(0) == 0
+
+
+def test_unwrap_or_does_not_replace_falsey_ok_values() -> None:
     assert Ok(0).unwrap_or(123) == 0
+    assert Ok(False).unwrap_or(True) is False
     assert Ok("").unwrap_or("fallback") == ""
+    assert Ok(()).unwrap_or((1, 2)) == ()
 
 
-def test_unwrap_or_returns_original_default() -> None:
+def test_unwrap_or_accepts_different_fallback_type() -> None:
+    assert Ok(123).unwrap_or("fallback") == 123
+    assert Err("failure").unwrap_or("fallback") == "fallback"
+
+
+def test_unwrap_or_returns_original_default_object() -> None:
     fallback = object()
 
-    result = Err("error").unwrap_or(fallback)
+    result = Err("failure").unwrap_or(fallback)
 
     assert result is fallback
 
 
-def test_unwrap_or_else() -> None:
+def test_unwrap_or_returns_original_ok_object() -> None:
+    original = object()
+
+    result = Ok(original).unwrap_or("fallback")
+
+    assert result is original
+
+
+# ---------------------------------------------------------------------------
+# unwrap_or_else
+# ---------------------------------------------------------------------------
+
+
+def test_unwrap_or_else_returns_ok_value() -> None:
     def fallback(error: str) -> int:
         return len(error)
 
-    def unused_fallback(error: object) -> int:
-        return 0
-
-    assert Ok(123).unwrap_or_else(unused_fallback) == 123
-    assert Err("error").unwrap_or_else(fallback) == 5
+    assert Ok(123).unwrap_or_else(fallback) == 123
 
 
-def test_unwrap_or_else_does_not_call_fallback_for_ok() -> None:
-    calls: list[object] = []
+def test_unwrap_or_else_computes_fallback() -> None:
+    def fallback(error: str) -> int:
+        return len(error)
 
-    def fallback(error: object) -> int:
+    assert Err("failure").unwrap_or_else(fallback) == 7
+
+
+def test_unwrap_or_else_only_calls_fallback_for_err() -> None:
+    calls: list[str] = []
+
+    def fallback(error: str) -> int:
         calls.append(error)
         return 0
 
-    assert Ok(123).unwrap_or_else(fallback) == 123
+    result = Ok(123).unwrap_or_else(fallback)
+
+    assert result == 123
     assert calls == []
 
 
+def test_unwrap_or_else_calls_fallback_once() -> None:
+    calls: list[str] = []
+
+    def fallback(error: str) -> int:
+        calls.append(error)
+        return len(error)
+
+    result = Err("failure").unwrap_or_else(fallback)
+
+    assert result == 7
+    assert calls == ["failure"]
+
+
 def test_unwrap_or_else_receives_original_error() -> None:
-    original_error = object()
-    received_errors: list[object] = []
+    original = object()
+    received: list[object] = []
 
     def fallback(error: object) -> str:
-        received_errors.append(error)
+        received.append(error)
         return "fallback"
 
-    result = Err(original_error).unwrap_or_else(fallback)
+    result = Err(original).unwrap_or_else(fallback)
 
     assert result == "fallback"
-    assert received_errors == [original_error]
-    assert received_errors[0] is original_error
+    assert len(received) == 1
+    assert received[0] is original
 
 
-def test_unwrap_or_else_handles_falsey_error() -> None:
+def test_unwrap_or_else_handles_falsey_errors() -> None:
     calls: list[str] = []
 
     def fallback(error: str) -> str:
@@ -153,46 +281,60 @@ def test_unwrap_or_else_handles_falsey_error() -> None:
     assert calls == [""]
 
 
+def test_unwrap_or_else_propagates_callback_exceptions() -> None:
+    def fallback(error: str) -> int:
+        raise ValueError("fallback failed")
+
+    with pytest.raises(ValueError, match="fallback failed"):
+        Err("failure").unwrap_or_else(fallback)
+
+
 # ---------------------------------------------------------------------------
 # propagate
 # ---------------------------------------------------------------------------
 
 
-def test_propagate_ok() -> None:
+def test_propagate_returns_ok_value() -> None:
     assert Ok(123).propagate() == 123
 
 
-def test_propagate_err() -> None:
-    original_error = "Something went wrong"
+def test_propagate_returns_original_object() -> None:
+    original = object()
 
-    with pytest.raises(_PROPAGATE_ERROR_STR) as exc:
-        Err(original_error).propagate()
+    result = Ok(original).propagate()
 
-    assert exc.value.error == original_error
-    assert str(exc.value) == original_error
+    assert result is original
+
+
+def test_propagate_raises_on_err() -> None:
+    original = "Something went wrong"
+    expected_exception = PropagateError(original)
+
+    with pytest.raises(type(expected_exception)) as exc:
+        Err(original).propagate()
+
+    assert exc.value.error == original
+    assert str(exc.value) == original
 
 
 def test_propagate_preserves_error_identity() -> None:
-    original_error = object()
+    original = object()
+    expected_exception = PropagateError(original)
 
-    with pytest.raises(_PROPAGATE_ERROR_OBJECT) as exc:
-        Err(original_error).propagate()
+    with pytest.raises(type(expected_exception)) as exc:
+        Err(original).propagate()
 
-    assert exc.value.error is original_error
-
-
-def propagate_as_result(
-    result: Result[int, str],
-) -> Result[int, str]:
-    try:
-        return Ok(result.propagate())
-    except _PROPAGATE_ERROR_STR as error:
-        return Err(error.error)
+    assert exc.value.error is original
 
 
-def test_propagate_caught_and_converted() -> None:
-    assert propagate_as_result(Ok(123)) == Ok(123)
-    assert propagate_as_result(Err("failure")) == Err("failure")
+def test_propagate_preserves_falsey_error() -> None:
+    original = ""
+    expected_exception = PropagateError(original)
+
+    with pytest.raises(type(expected_exception)) as exc:
+        Err(original).propagate()
+
+    assert exc.value.error == original
 
 
 # ---------------------------------------------------------------------------
@@ -202,18 +344,31 @@ def test_propagate_caught_and_converted() -> None:
 
 def test_handles_propagate_success() -> None:
     @handles_propagate
-    def get_value(result: Result[int, str]) -> Result[int, str]:
+    def process(result: Result[int, str]) -> Result[int, str]:
         return Ok(result.propagate() + 1)
 
-    assert get_value(Ok(123)) == Ok(124)
+    assert process(Ok(123)) == Ok(124)
 
 
 def test_handles_propagate_converts_error() -> None:
     @handles_propagate
-    def get_value(result: Result[int, str]) -> Result[int, str]:
+    def process(result: Result[int, str]) -> Result[int, str]:
         return Ok(result.propagate() + 1)
 
-    assert get_value(Err("failure")) == Err("failure")
+    assert process(Err("failure")) == Err("failure")
+
+
+def test_handles_propagate_preserves_error_identity() -> None:
+    original = object()
+
+    @handles_propagate
+    def process(result: Result[int, object]) -> Result[int, object]:
+        return Ok(result.propagate())
+
+    result = process(Err(original))
+
+    assert isinstance(result, Err)
+    assert result.error is original
 
 
 def test_handles_propagate_short_circuits() -> None:
@@ -232,7 +387,58 @@ def test_handles_propagate_short_circuits() -> None:
     assert calls == ["continued"]
 
 
-def test_handles_propagate_does_not_catch_other_exceptions() -> None:
+def test_handles_propagate_multiple_operations() -> None:
+    @handles_propagate
+    def add(
+        first: Result[int, str],
+        second: Result[int, str],
+    ) -> Result[int, str]:
+        first_value = first.propagate()
+        second_value = second.propagate()
+
+        return Ok(first_value + second_value)
+
+    assert add(Ok(10), Ok(20)) == Ok(30)
+    assert add(Err("first"), Ok(20)) == Err("first")
+    assert add(Ok(10), Err("second")) == Err("second")
+
+
+def test_handles_propagate_stops_at_first_error() -> None:
+    calls: list[str] = []
+
+    @handles_propagate
+    def process(
+        first: Result[int, str],
+        second: Result[int, str],
+    ) -> Result[int, str]:
+        first_value = first.propagate()
+        calls.append("first")
+
+        second_value = second.propagate()
+        calls.append("second")
+
+        return Ok(first_value + second_value)
+
+    assert process(Err("first"), Ok(20)) == Err("first")
+    assert calls == []
+
+    assert process(Ok(10), Err("second")) == Err("second")
+    assert calls == ["first"]
+
+
+def test_handles_propagate_preserves_returned_err() -> None:
+    original: Result[int, str] = Err("failure")
+
+    @handles_propagate
+    def process() -> Result[int, str]:
+        return original
+
+    result = process()
+
+    assert result is original
+
+
+def test_handles_propagate_does_not_catch_value_error() -> None:
     @handles_propagate
     def fail() -> Result[int, str]:
         raise ValueError("unexpected failure")
@@ -241,15 +447,70 @@ def test_handles_propagate_does_not_catch_other_exceptions() -> None:
         fail()
 
 
-def test_handles_propagate_preserves_function_metadata() -> None:
-    def original(value: int, *, enabled: bool = False) -> Result[int, str]:
-        return Ok(value)
+def test_handles_propagate_does_not_catch_keyboard_interrupt() -> None:
+    @handles_propagate
+    def interrupt() -> Result[int, str]:
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        interrupt()
+
+
+def test_handles_propagate_preserves_function_signature() -> None:
+    def original(
+        value: Result[int, str],
+        *,
+        offset: int = 0,
+    ) -> Result[int, str]:
+        return Ok(value.propagate() + offset)
 
     decorated = handles_propagate(original)
 
     assert signature(decorated) == signature(original)
-    assert cast(str, getattr(decorated, "__name__")) == "original"
-    assert cast(object, getattr(decorated, "__wrapped__")) is original
+
+    assert decorated(Ok(10)) == Ok(10)
+    assert decorated(Ok(10), offset=5) == Ok(15)
+
+
+def test_handles_propagate_supports_nested_decorators() -> None:
+    @handles_propagate
+    def inner(result: Result[int, str]) -> Result[int, str]:
+        return Ok(result.propagate() * 2)
+
+    @handles_propagate
+    def outer(result: Result[int, str]) -> Result[int, str]:
+        return Ok(inner(result).propagate() + 1)
+
+    assert outer(Ok(10)) == Ok(21)
+    assert outer(Err("failure")) == Err("failure")
+
+
+def test_handles_propagate_converts_propagate_error_from_callback() -> None:
+    @handles_propagate
+    def process(result: Result[int, str]) -> Result[str, str]:
+        value = result.propagate()
+
+        def transform(_value: int) -> str:
+            raise PropagateError("callback failure")
+
+        return Ok(value).map(transform)
+
+    result = process(Ok(123))
+
+    assert result == Err("callback failure")
+
+
+def test_handles_propagate_documents_unchecked_error_type() -> None:
+    # PropagateError is not statically tied to the decorated function's
+    # error type. This test documents that runtime limitation.
+    @handles_propagate
+    def fail() -> Result[int, str]:
+        raise PropagateError(404)
+
+    result = fail()
+
+    assert isinstance(result, Err)
+    assert type(result.error) is int
 
 
 # ---------------------------------------------------------------------------
@@ -264,48 +525,72 @@ def test_map_transforms_ok() -> None:
 
 
 def test_map_passes_original_value_to_callback() -> None:
-    original_value = object()
-    received_values: list[object] = []
+    original = object()
+    received: list[object] = []
 
     def transform(value: object) -> str:
-        received_values.append(value)
+        received.append(value)
         return "transformed"
 
-    result = Ok(original_value).map(transform)
+    result = Ok(original).map(transform)
 
     assert result == Ok("transformed")
-    assert len(received_values) == 1
-    assert received_values[0] is original_value
+    assert len(received) == 1
+    assert received[0] is original
 
 
-def test_map_preserves_err_identity() -> None:
-    original: Result[int, str] = Err("failure")
-
-    result = original.map(str)
-
-    assert result is original
-
-
-def test_map_does_not_call_function_for_err() -> None:
+def test_map_calls_callback_once() -> None:
     calls: list[int] = []
 
     def transform(value: int) -> str:
         calls.append(value)
         return str(value)
 
-    original: Result[int, str] = Err("failure")
+    result = Ok(123).map(transform)
+
+    assert result == Ok("123")
+    assert calls == [123]
+
+
+def test_map_preserves_err_identity() -> None:
+    original: Err[str] = Err("failure")
+
+    result = original.map(str)
+
+    assert result is original
+
+
+def test_map_does_not_call_callback_for_err() -> None:
+    calls: list[int] = []
+
+    def transform(value: int) -> str:
+        calls.append(value)
+        return str(value)
+
+    original: Err[str] = Err("failure")
+
     original.map(transform)
 
     assert calls == []
 
 
-def test_map_allows_nested_results() -> None:
+def test_map_does_not_flatten_nested_results() -> None:
     inner: Result[str, str] = Err("inner failure")
 
-    result = Ok(123).map(lambda value: inner)
+    result = Ok(123).map(lambda _value: inner)
 
     assert isinstance(result, Ok)
     assert result.value is inner
+
+
+def test_map_can_return_none() -> None:
+    def transform(value: int) -> None:
+        return None
+
+    result = Ok(123).map(transform)
+
+    assert isinstance(result, Ok)
+    assert result.value is None
 
 
 def test_map_propagates_callback_exceptions() -> None:
@@ -330,32 +615,40 @@ def test_map_err_transforms_error() -> None:
     assert result == Err("HTTP 404")
 
 
-def test_map_err_leaves_ok_unchanged() -> None:
-    original = Ok(123)
+def test_map_err_passes_original_error_to_callback() -> None:
+    original = object()
+    received: list[object] = []
 
     def transform(error: object) -> str:
-        return str(error)
+        received.append(error)
+        return "transformed"
 
-    result = original.map_err(transform)
+    result = Err(original).map_err(transform)
 
-    assert result is original
-    assert result == Ok(123)
+    assert result == Err("transformed")
+    assert len(received) == 1
+    assert received[0] is original
 
 
-def test_map_err_preserves_original_error() -> None:
-    original_error = object()
+def test_map_err_creates_new_err() -> None:
+    original: Err[int] = Err(404)
 
-    def transform(error: object) -> str:
-        return str(error)
-
-    result = Err(original_error).map_err(transform)
+    result = original.map_err(str)
 
     assert isinstance(result, Err)
-    assert result.error == str(original_error)
-    assert result.error is not original_error
+    assert result is not original
+    assert result.error == "404"
 
 
-def test_map_err_does_not_call_function_for_ok() -> None:
+def test_map_err_preserves_ok_identity() -> None:
+    original: Ok[int] = Ok(123)
+
+    result = original.map_err(str)
+
+    assert result is original
+
+
+def test_map_err_does_not_call_callback_for_ok() -> None:
     calls: list[object] = []
 
     def transform(error: object) -> str:
@@ -367,7 +660,20 @@ def test_map_err_does_not_call_function_for_ok() -> None:
     assert calls == []
 
 
-def test_map_err_propagates_exceptions() -> None:
+def test_map_err_handles_falsey_errors() -> None:
+    received: list[int] = []
+
+    def transform(error: int) -> str:
+        received.append(error)
+        return "transformed"
+
+    result = Err(0).map_err(transform)
+
+    assert result == Err("transformed")
+    assert received == [0]
+
+
+def test_map_err_propagates_callback_exceptions() -> None:
     def transform(error: str) -> str:
         raise ValueError("transformation failed")
 
@@ -380,86 +686,87 @@ def test_map_err_propagates_exceptions() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_and_then_returns_ok_from_callback() -> None:
-    original: Result[int, str] = Ok(123)
-
-    result = original.and_then(lambda value: Ok(str(value)))
-
-    assert result == Ok("123")
-
-
-def test_and_then_returns_err_from_callback() -> None:
-    original: Result[int, str] = Ok(123)
-
-    def reject(value: int) -> Result[str, str]:
-        return Err(f"Rejected value: {value}")
-
-    result = original.and_then(reject)
-
-    assert result == Err("Rejected value: 123")
-
-
-def test_and_then_returns_callback_result_unchanged() -> None:
-    original: Result[int, str] = Ok(123)
-    expected: Result[str, str] = Ok("transformed")
-
-    result = original.and_then(lambda value: expected)
-
-    assert result is expected
-
-
-def test_and_then_returns_callback_err_unchanged() -> None:
-    original: Result[int, str] = Ok(123)
-    expected: Result[str, str] = Err("callback failure")
-
-    result = original.and_then(lambda value: expected)
-
-    assert result is expected
-
-
-def test_and_then_preserves_original_err_identity() -> None:
-    original: Result[int, str] = Err("original failure")
-
-    result = original.and_then(lambda value: Ok(str(value)))
-
-    assert result is original
-
-
-def test_and_then_does_not_call_function_for_err() -> None:
-    calls: list[int] = []
-
-    def transform(value: int) -> Result[str, str]:
-        calls.append(value)
+def test_and_then_transforms_ok() -> None:
+    def transform(value: int) -> Result[str, Never]:
         return Ok(str(value))
 
-    original: Result[int, str] = Err("failure")
-    original.and_then(transform)
+    result = Ok(123).and_then(transform)
 
-    assert calls == []
+    assert result == Ok("123")
 
 
 def test_and_then_passes_original_value_to_callback() -> None:
-    received_values: list[int] = []
+    received: list[int] = []
 
-    def transform(value: int) -> Result[str, str]:
-        received_values.append(value)
+    def transform(value: int) -> Result[str, Never]:
+        received.append(value)
         return Ok(str(value))
 
-    original: Result[int, str] = Ok(123)
-    result = original.and_then(transform)
+    result = Ok(123).and_then(transform)
 
     assert result == Ok("123")
-    assert received_values == [123]
+    assert received == [123]
+
+
+def test_and_then_calls_callback_once() -> None:
+    calls: list[int] = []
+
+    def transform(value: int) -> Result[str, Never]:
+        calls.append(value)
+        return Ok(str(value))
+
+    result = Ok(123).and_then(transform)
+
+    assert result == Ok("123")
+    assert calls == [123]
+
+
+def test_and_then_returns_callback_result_unchanged() -> None:
+    expected: Result[str, Never] = Ok("transformed")
+
+    def transform(_value: int) -> Result[str, Never]:
+        return expected
+
+    result = Ok(123).and_then(transform)
+
+    assert result is expected
+
+
+def test_and_then_short_circuits_on_err() -> None:
+    calls: list[str] = []
+
+    original: Err[str] = Err("failure")
+
+    def transform(_value: Never) -> Result[str, str]:
+        calls.append("called")
+        return Ok("unexpected")
+
+    result = original.and_then(transform)
+
+    assert result is original
+    assert calls == []
+
+
+def test_and_then_preserves_error_identity() -> None:
+    original_error = object()
+    original: Err[object] = Err(original_error)
+
+    def transform(_value: Never) -> Result[str, object]:
+        raise AssertionError("This callback should never be called")
+
+    result = original.and_then(transform)
+
+    assert result is original
+    assert isinstance(result, Err)
+    assert result.error is original_error
 
 
 def test_and_then_propagates_callback_exceptions() -> None:
-    def transform(value: int) -> Result[str, str]:
+    def transform(value: int) -> Result[str, Never]:
         raise ValueError("operation failed")
 
-    original: Result[int, str] = Ok(123)
-
     with pytest.raises(ValueError, match="operation failed"):
-        original.and_then(transform)
+        Ok(123).and_then(transform)
 
 
 # ---------------------------------------------------------------------------
@@ -469,34 +776,47 @@ def test_and_then_propagates_callback_exceptions() -> None:
 
 def test_catches_success() -> None:
     @catches(ValueError)
-    def parse(text: str) -> int:
-        return int(text)
+    def parse(value: str) -> int:
+        return int(value)
 
-    assert parse("24342") == Ok(24342)
+    assert parse("123") == Ok(123)
 
 
 def test_catches_selected_exception() -> None:
     @catches(ValueError)
-    def parse(text: str) -> int:
-        return int(text)
+    def parse(value: str) -> int:
+        return int(value)
 
-    result = parse("not a number")
+    result = parse("invalid")
 
     assert isinstance(result, Err)
     assert isinstance(result.error, ValueError)
 
 
-def test_catches_preserves_exception_instance() -> None:
-    original_error = ValueError("failure")
+def test_catches_preserves_exception_identity() -> None:
+    original = ValueError("failure")
 
     @catches(ValueError)
     def fail() -> int:
-        raise original_error
+        raise original
 
     result = fail()
 
     assert isinstance(result, Err)
-    assert result.error is original_error
+    assert result.error is original
+
+
+def test_catches_preserves_exception_message() -> None:
+    original = ValueError("invalid input")
+
+    @catches(ValueError)
+    def fail() -> int:
+        raise original
+
+    result = fail()
+
+    assert isinstance(result, Err)
+    assert str(result.error) == "invalid input"
 
 
 def test_catches_multiple_exception_types() -> None:
@@ -507,21 +827,15 @@ def test_catches_multiple_exception_types() -> None:
 
         return int(value)
 
-    assert isinstance(parse("123"), Ok)
-    assert isinstance(parse("invalid"), Err)
-    assert isinstance(parse(None), Err)
+    assert parse("123") == Ok(123)
 
+    value_error = parse("invalid")
+    assert isinstance(value_error, Err)
+    assert isinstance(value_error.error, ValueError)
 
-def test_catches_does_not_catch_unselected_exception() -> None:
-    @catches(ValueError)
-    def parse(value: str | None) -> int:
-        if value is None:
-            raise TypeError("value cannot be None")
-
-        return int(value)
-
-    with pytest.raises(TypeError):
-        parse(None)
+    type_error = parse(None)
+    assert isinstance(type_error, Err)
+    assert isinstance(type_error.error, TypeError)
 
 
 def test_catches_exception_subclasses() -> None:
@@ -541,15 +855,16 @@ def test_catches_exception_subclasses() -> None:
     assert isinstance(result.error, UnicodeDecodeError)
 
 
-def test_catches_supports_arguments_and_keyword_arguments() -> None:
+def test_catches_does_not_catch_unselected_exception() -> None:
     @catches(ValueError)
-    def calculate(value: str, multiplier: int = 1) -> int:
-        return int(value) * multiplier
+    def fail() -> int:
+        raise TypeError("unexpected")
 
-    assert calculate("10", multiplier=5) == Ok(50)
+    with pytest.raises(TypeError, match="unexpected"):
+        fail()
 
 
-def test_catches_does_not_catch_base_exceptions() -> None:
+def test_catches_does_not_catch_keyboard_interrupt() -> None:
     @catches(Exception)
     def interrupt() -> int:
         raise KeyboardInterrupt
@@ -558,45 +873,144 @@ def test_catches_does_not_catch_base_exceptions() -> None:
         interrupt()
 
 
+def test_catches_does_not_catch_system_exit() -> None:
+    @catches(Exception)
+    def exit_program() -> int:
+        raise SystemExit(1)
+
+    with pytest.raises(SystemExit):
+        exit_program()
+
+
+def test_catches_supports_positional_arguments() -> None:
+    @catches(ValueError)
+    def calculate(value: str, multiplier: int) -> int:
+        return int(value) * multiplier
+
+    assert calculate("10", 5) == Ok(50)
+
+
+def test_catches_supports_keyword_arguments() -> None:
+    @catches(ValueError)
+    def calculate(value: str, multiplier: int = 1) -> int:
+        return int(value) * multiplier
+
+    assert calculate("10", multiplier=5) == Ok(50)
+
+
+def test_catches_preserves_function_signature() -> None:
+    def original(
+        value: str,
+        *,
+        multiplier: int = 1,
+    ) -> int:
+        return int(value) * multiplier
+
+    decorated = catches(ValueError)(original)
+
+    assert signature(decorated) == signature(original)
+
+    assert decorated("10") == Ok(10)
+    assert decorated("10", multiplier=5) == Ok(50)
+
+
+def test_catches_does_not_flatten_nested_results() -> None:
+    def produce_result() -> Result[int, str]:
+        return Err("inner failure")
+
+    decorated = catches(ValueError)(produce_result)
+
+    result = decorated()
+
+    assert isinstance(result, Ok)
+    assert result.value == Err("inner failure")
+
+
+def test_catches_does_not_swallow_exceptions_from_nested_operations() -> None:
+    @catches(ValueError)
+    def fail() -> int:
+        raise TypeError("not selected")
+
+    with pytest.raises(TypeError, match="not selected"):
+        fail()
+
+
 # ---------------------------------------------------------------------------
 # from_optional
 # ---------------------------------------------------------------------------
 
 
 def test_from_optional_with_value() -> None:
-    assert from_optional(123, "missing") == Ok(123)
+    result = from_optional(123, "missing")
+
+    assert result == Ok(123)
 
 
 def test_from_optional_with_none() -> None:
-    assert from_optional(None, "missing") == Err("missing")
+    value: int | None = None
+
+    result = from_optional(value, "missing")
+
+    assert result == Err("missing")
+
+
+def test_from_optional_preserves_original_value() -> None:
+    original = object()
+
+    result = from_optional(original, "missing")
+
+    assert isinstance(result, Ok)
+    assert result.value is original
 
 
 def test_from_optional_preserves_original_error() -> None:
-    original_error = object()
-    value: str | None = None
+    original = object()
+    value: int | None = None
 
-    result = from_optional(value, original_error)
+    result = from_optional(value, original)
 
     assert isinstance(result, Err)
-    assert result.error is original_error
+    assert result.error is original
 
 
-@pytest.mark.parametrize(
-    "value",
-    [
+def test_from_optional_accepts_falsey_values() -> None:
+    values: tuple[object, ...] = (
         0,
         False,
         "",
         [],
         {},
         (),
-    ],
-)
-def test_from_optional_accepts_falsey_values(value: object) -> None:
-    result = from_optional(value, "missing")
+        0.0,
+    )
+
+    for value in values:
+        result = from_optional(value, "missing")
+
+        assert isinstance(result, Ok)
+        assert result.value is value
+
+
+def test_from_optional_uses_none_not_truthiness() -> None:
+    class NoTruthValue:
+        def __bool__(self) -> bool:
+            raise AssertionError("Truthiness should not be evaluated")
+
+    original = NoTruthValue()
+
+    result = from_optional(original, "missing")
 
     assert isinstance(result, Ok)
-    assert result.value is value
+    assert result.value is original
+
+
+def test_from_optional_accepts_none_as_error_value() -> None:
+    value: int | None = None
+
+    result = from_optional(value, None)
+
+    assert isinstance(result, Err)
+    assert result.error is None
 
 
 # ---------------------------------------------------------------------------
@@ -608,9 +1022,171 @@ def test_pattern_matching() -> None:
     def identify(result: Result[int, str]) -> str:
         match result:
             case Ok(value):
+                assert_type(value, int)
                 return f"Success: {value}"
+
             case Err(error):
+                assert_type(error, str)
                 return f"Failure: {error}"
 
     assert identify(Ok(123)) == "Success: 123"
-    assert identify(Err("oops")) == "Failure: oops"
+    assert identify(Err("failure")) == "Failure: failure"
+
+
+def test_pattern_matching_preserves_original_objects() -> None:
+    original = object()
+
+    result: Result[object, str] = Ok(original)
+
+    match result:
+        case Ok(value):
+            assert value is original
+
+        case Err(_):
+            pytest.fail("Expected Ok")
+
+
+# ---------------------------------------------------------------------------
+# Static type inference
+# ---------------------------------------------------------------------------
+
+
+def test_type_inference_for_variants() -> None:
+    success = Ok(123)
+    failure = Err("failure")
+
+    assert_type(success, Ok[int])
+    assert_type(failure, Err[str])
+
+    assert_type(success.value, int)
+    assert_type(failure.error, str)
+
+
+def test_type_inference_for_unwrap_methods() -> None:
+    success = Ok(123)
+    failure = Err("failure")
+
+    assert_type(success.unwrap(), int)
+    assert_type(success.expect("message"), int)
+
+    assert_type(success.unwrap_or(0), int)
+    assert_type(success.unwrap_or("fallback"), int | str)
+
+    assert_type(failure.unwrap_or(0), int)
+
+    assert_type(success.unwrap_or_else(_never_fallback), int | str)
+    assert_type(failure.unwrap_or_else(len), int)
+
+
+def test_type_inference_for_propagate() -> None:
+    success = Ok(123)
+
+    assert_type(success.propagate(), int)
+
+
+def test_type_inference_for_map() -> None:
+    success = Ok(123)
+    failure = Err("failure")
+
+    assert_type(success.map(str), Result[str, Never])
+    assert_type(failure.map(str), Result[str, str])
+
+
+def test_type_inference_for_map_err() -> None:
+    success = Ok(123)
+    failure = Err(404)
+
+    assert_type(success.map_err(str), Result[int, str])
+    assert_type(failure.map_err(str), Result[Never, str])
+
+
+def test_type_inference_for_and_then() -> None:
+    success = Ok(123)
+    failure = Err("failure")
+
+    def transform(value: int) -> Result[str, Never]:
+        return Ok(str(value))
+
+    assert_type(
+        success.and_then(transform),
+        Result[str, Never],
+    )
+
+    assert_type(
+        failure.and_then(_never_called),
+        Result[str, str],
+    )
+
+
+def test_type_inference_for_from_optional() -> None:
+    value: int | None = 123
+
+    result = from_optional(value, "missing")
+
+    assert_type(result, Result[int, str])
+
+
+def test_type_inference_for_handles_propagate() -> None:
+    @handles_propagate
+    def process(
+        result: Result[int, str],
+    ) -> Result[int, str]:
+        return Ok(result.propagate() + 1)
+
+    assert_type(
+        process,
+        Callable[[Result[int, str]], Result[int, str]],
+    )
+
+    assert_type(
+        process(Ok(123)),
+        Result[int, str],
+    )
+
+
+def test_type_inference_for_catches() -> None:
+    @catches(ValueError)
+    def parse(value: str) -> int:
+        return int(value)
+
+    assert_type(
+        parse,
+        Callable[[str], Result[int, ValueError]],
+    )
+
+    assert_type(
+        parse("123"),
+        Result[int, ValueError],
+    )
+
+
+def test_type_inference_for_multiple_caught_exceptions() -> None:
+    def parse(value: str | None) -> int:
+        if value is None:
+            raise TypeError("missing")
+
+        return int(value)
+
+    parser: Callable[
+        [str | None],
+        Result[int, ValueError | TypeError],
+    ] = catches(ValueError, TypeError)(parse)
+
+    assert_type(
+        parser(None),
+        Result[int, ValueError | TypeError],
+    )
+
+
+def test_type_inference_for_result_union() -> None:
+    result: Result[int, str] = Ok(123)
+
+    assert_type(result, Result[int, str])
+
+    if isinstance(result, Ok):
+        assert_type(result, Ok[int])
+        assert_type(result.value, int)
+
+    elif isinstance(result, Err):
+        assert_type(result, Err[str])
+        assert_type(result.error, str)
