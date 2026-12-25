@@ -204,6 +204,15 @@ class _Result[T, E]:
             return func(self.error)
         raise TypeError("Neither Ok nor Err")
 
+    def map[O](self, func: Callable[[T], O]) -> Result[O, E]:
+        """Transform the Ok value while leaving error results unchanged"""
+        if isinstance(self, Err):
+            return self
+        if isinstance(self, Ok):
+            return Ok(func(self.value))
+
+        raise TypeError("Neither Ok or Err")
+
     def map_err[F](self, func: Callable[[E], F]) -> Result[T, F]:
         """Transform the error value while leaving successful results unchanged.
 
@@ -229,6 +238,18 @@ class _Result[T, E]:
             return Err(func(self.error))
 
         raise TypeError("Neither Ok or Err")
+
+
+    def and_then[O](self, func: Callable[[T], Result[O, E]]) -> Result[O, E]:
+        if isinstance(self, Err):
+            return self
+
+        if isinstance(self, Ok):
+            return func(self.value)
+
+        raise ValueError("Neither Ok or Err")
+
+
 
 
 @dataclass(frozen=True)
