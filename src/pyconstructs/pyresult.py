@@ -52,7 +52,7 @@ class PropagateError[E](Exception):
         super().__init__(str(err))
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, match_args=False)
 class _Result[T, E]:
     """Shared base class for Ok and Err. Don't create this directly.
 
@@ -429,7 +429,7 @@ class Ok[T](_Result[T, Never]):
     value: T
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, init=False)
 class Err[E](_Result[Never, E]):
     """The failure case. Holds the error describing what went wrong.
 
@@ -443,6 +443,8 @@ class Err[E](_Result[Never, E]):
         >>> Err("file not found").error
         'file not found'
     """
+
+    __match_args__ = ("error", )
 
     error: E = field(init=False)
 
