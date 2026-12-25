@@ -247,7 +247,7 @@ class _Result[T, E]:
         if isinstance(self, Ok):
             return func(self.value)
 
-        raise ValueError("Neither Ok or Err")
+        raise TypeError("Neither Ok or Err")
 
 
 

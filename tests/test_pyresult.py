@@ -253,6 +253,70 @@ def test_handles_propagate_preserves_function_metadata() -> None:
 
 
 # ---------------------------------------------------------------------------
+# map
+# ---------------------------------------------------------------------------
+
+
+def test_map_transforms_ok() -> None:
+    result = Ok(123).map(str)
+
+    assert result == Ok("123")
+
+
+def test_map_passes_original_value_to_callback() -> None:
+    original_value = object()
+    received_values: list[object] = []
+
+    def transform(value: object) -> str:
+        received_values.append(value)
+        return "transformed"
+
+    result = Ok(original_value).map(transform)
+
+    assert result == Ok("transformed")
+    assert len(received_values) == 1
+    assert received_values[0] is original_value
+
+
+def test_map_preserves_err_identity() -> None:
+    original: Result[int, str] = Err("failure")
+
+    result = original.map(str)
+
+    assert result is original
+
+
+def test_map_does_not_call_function_for_err() -> None:
+    calls: list[int] = []
+
+    def transform(value: int) -> str:
+        calls.append(value)
+        return str(value)
+
+    original: Result[int, str] = Err("failure")
+    original.map(transform)
+
+    assert calls == []
+
+
+def test_map_allows_nested_results() -> None:
+    inner: Result[str, str] = Err("inner failure")
+
+    result = Ok(123).map(lambda value: inner)
+
+    assert isinstance(result, Ok)
+    assert result.value is inner
+
+
+def test_map_propagates_callback_exceptions() -> None:
+    def transform(value: int) -> str:
+        raise ValueError("transformation failed")
+
+    with pytest.raises(ValueError, match="transformation failed"):
+        Ok(123).map(transform)
+
+
+# ---------------------------------------------------------------------------
 # map_err
 # ---------------------------------------------------------------------------
 
@@ -309,6 +373,93 @@ def test_map_err_propagates_exceptions() -> None:
 
     with pytest.raises(ValueError, match="transformation failed"):
         Err("failure").map_err(transform)
+
+
+# ---------------------------------------------------------------------------
+# and_then
+# ---------------------------------------------------------------------------
+
+
+def test_and_then_returns_ok_from_callback() -> None:
+    original: Result[int, str] = Ok(123)
+
+    result = original.and_then(lambda value: Ok(str(value)))
+
+    assert result == Ok("123")
+
+
+def test_and_then_returns_err_from_callback() -> None:
+    original: Result[int, str] = Ok(123)
+
+    def reject(value: int) -> Result[str, str]:
+        return Err(f"Rejected value: {value}")
+
+    result = original.and_then(reject)
+
+    assert result == Err("Rejected value: 123")
+
+
+def test_and_then_returns_callback_result_unchanged() -> None:
+    original: Result[int, str] = Ok(123)
+    expected: Result[str, str] = Ok("transformed")
+
+    result = original.and_then(lambda value: expected)
+
+    assert result is expected
+
+
+def test_and_then_returns_callback_err_unchanged() -> None:
+    original: Result[int, str] = Ok(123)
+    expected: Result[str, str] = Err("callback failure")
+
+    result = original.and_then(lambda value: expected)
+
+    assert result is expected
+
+
+def test_and_then_preserves_original_err_identity() -> None:
+    original: Result[int, str] = Err("original failure")
+
+    result = original.and_then(lambda value: Ok(str(value)))
+
+    assert result is original
+
+
+def test_and_then_does_not_call_function_for_err() -> None:
+    calls: list[int] = []
+
+    def transform(value: int) -> Result[str, str]:
+        calls.append(value)
+        return Ok(str(value))
+
+    original: Result[int, str] = Err("failure")
+    original.and_then(transform)
+
+    assert calls == []
+
+
+def test_and_then_passes_original_value_to_callback() -> None:
+    received_values: list[int] = []
+
+    def transform(value: int) -> Result[str, str]:
+        received_values.append(value)
+        return Ok(str(value))
+
+    original: Result[int, str] = Ok(123)
+    result = original.and_then(transform)
+
+    assert result == Ok("123")
+    assert received_values == [123]
+
+
+def test_and_then_propagates_callback_exceptions() -> None:
+    def transform(value: int) -> Result[str, str]:
+        raise ValueError("operation failed")
+
+    original: Result[int, str] = Ok(123)
+
+    with pytest.raises(ValueError, match="operation failed"):
+        original.and_then(transform)
 
 
 # ---------------------------------------------------------------------------
@@ -424,11 +575,10 @@ def test_from_optional_preserves_original_error() -> None:
     original_error = object()
     value: str | None = None
 
-    result = from_optional(value, original_error) # type: ignore[reportUknownVariableType]
+    result = from_optional(value, original_error)
 
     assert isinstance(result, Err)
     assert result.error is original_error
-
 
 
 @pytest.mark.parametrize(
