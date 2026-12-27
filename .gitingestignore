@@ -40,3 +40,8 @@ site/
 
 
 uv.lock
+
+
+README.md
+py.typed
+.gitignore

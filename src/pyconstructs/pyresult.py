@@ -346,7 +346,7 @@ def handles_propagate[**P, T, E](
     return wrapper
 
 
-def catches[**P, T, E](
+def catches[**P, T, E: Exception](
     *exceptions: type[E],
 ) -> Callable[[Callable[P, T]], Callable[P, Result[T, E]]]:
 
@@ -373,3 +373,6 @@ def from_optional[T, E](value: T | None, err: E) -> Result[T, E]:
         return Err(err)
 
     return Ok(value)
+
+
+__all__ = ["Result", "Ok", "Err", "handles_propagate", "catches", "from_optional"]
