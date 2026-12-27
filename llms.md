@@ -18,7 +18,7 @@ The project emphasizes:
 
 ## API Reference
 
-- [API Reference](API.md): Complete reference for the currently
+- [API Reference](docs/API.md): Complete reference for the currently
   implemented public API, including types, methods, decorators,
   helpers, signatures, and behavioral guarantees.
 
