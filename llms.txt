@@ -16,6 +16,11 @@ The project emphasizes:
 - Simplicity and practicality.
 - Adapting concepts rather than reproducing foreign language syntax.
 
+## Error Propagation
+
+- Use `@propagates` with a `Try[E]` first parameter, and call `q(result)`.
+- `.propagate()` and `@handles_propagate` are deprecated. Don't use them in new code.
+
 ## API Reference
 
 - [API Reference](docs/API.md): Complete reference for the currently

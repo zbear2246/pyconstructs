@@ -9,7 +9,9 @@ from pyconstructs.pyresult import (
     Result,
     Ok,
     Err,
-    handles_propagate,
+    Try,
+    propagates,
+    handles_propagate,  # deprecated
     catches,
     from_optional,
 )
@@ -254,57 +256,62 @@ Exceptions raised by the callback propagate normally.
 
 ## Error Propagation
 
-### `propagate() -> T`
+### `propagate() -> T` (deprecated)
 
-Returns the successful value.
+Use `q(result)` inside a `@propagates` function instead.
 
-When called on an `Err`, exits the current `@handles_propagate`-decorated function early, causing that function to return an `Err` containing the original error.
-
-Use this to avoid manually checking and returning every intermediate error.
-
-`propagate()` is intended to be used inside functions decorated with `@handles_propagate`.
-
-Example:
-
-```python
-@handles_propagate
-def parse_and_double(
-    value: str,
-) -> Result[int, ValueError]:
-
-    number = parse_integer(value).propagate()
-
-    return Ok(number * 2)
-```
-
-If `parse_integer()` returns an `Err`, the decorated function returns that error without executing the remaining statements.
+Returns the successful value. On an `Err`, exits the current `@handles_propagate` function, which returns that error. Its error type is **not** type-checked.
 
 ---
 
 # Decorators
 
-## `handles_propagate`
+## `propagates`
 
 ```python
-def handles_propagate[**P, T, E](
-    func: Callable[P, Result[T, E]],
+def propagates[**P, T, E](
+    func: Callable[Concatenate[Try[E], P], Result[T, E]],
 ) -> Callable[P, Result[T, E]]:
     ...
 ```
 
-A decorator that enables early error propagation through `Result.propagate()`.
+Enables early error return. The decorator creates a new `Try[E]` for every call and passes it as the first argument. Callers don't pass it.
 
-When an intermediate `Result` contains an error, `propagate()` exits the decorated function and the decorator converts that error back into an `Err`.
+```python
+@propagates
+def parse_and_double(q: Try[str], value: str) -> Result[int, str]:
+    number = q(parse_number(value))
 
-The decorated function retains its original parameter and return type information.
+    return Ok(number * 2)
+
+
+result = parse_and_double("21")  # Ok(value=42)
+```
+
+Here `parse_number()` returns `Result[int, str]`.
 
 Important:
 
-- The decorated function should return `Result[T, E]`.
-- Propagated errors must be compatible with the function's declared error type.
-- Only propagation errors are handled. Other exceptions continue propagating normally.
+- The error type in `Try[E]` must match the return type `Result[T, E]`.
+- To use a `Result` with a different error type, convert it first: `q(result.map_err(str))`.
+- Using `.propagate()` inside a `@propagates` function raises `MixedPropagateError`.
+- Don't catch `Exception` around `q(...)`; that also catches the early exit.
+- Other exceptions continue propagating normally.
 
-Use this when a function performs multiple operations returning `Result` and should stop at the first error.
+## `Try[E]`
+
+The type of the first parameter of a `@propagates` function. You only write it in type hints; the decorator creates it.
+
+### `q(result: Result[T, E]) -> T`
+
+- `Ok`: Returns the contained value.
+- `Err`: Stops the function, which returns that error.
+
+## `handles_propagate` (deprecated)
+
+Use `@propagates` instead.
+
+Converts errors raised by `.propagate()` back into `Err`. Error types are not checked.
 
 ## `catches`
 
@@ -399,8 +406,8 @@ Use this when converting APIs that return `T | None` into the explicit `Result` 
 | Transform a successful value | `map()` |
 | Transform an error | `map_err()` |
 | Chain another fallible operation | `and_then()` |
-| Propagate an error out of a function | `propagate()` |
-| Enable automatic error propagation | `@handles_propagate` |
+| Return an error early | `q(result)` |
+| Enable early error return | `@propagates` |
 | Convert selected exceptions into `Err` | `@catches` |
 | Convert `T | None` into `Result[T, E]` | `from_optional()` |
 

@@ -50,7 +50,35 @@ match result:
 
 `Result` also provides operations for transforming values, chaining fallible operations, providing fallback values, and propagating errors.
 
-See the [API Reference](API.md) for available methods, decorators, helpers, and detailed usage examples.
+#### `@propagates`
+
+Inspired by Rust's `?` operator. The decorator passes your function a `Try[E]` as its first argument. Calling it gives you the `Ok` value, or returns the `Err` from your function early.
+
+```python
+from pyconstructs.pyresult import Err, Ok, Result, Try, propagates
+
+
+def parse_number(value: str) -> Result[int, str]:
+    if not value.isdecimal():
+        return Err("Invalid number")
+
+    return Ok(int(value))
+
+
+@propagates
+def add(q: Try[str], a: str, b: str) -> Result[int, str]:
+    return Ok(q(parse_number(a)) + q(parse_number(b)))
+
+
+print(add("2", "3"))  # Ok(value=5)
+print(add("2", "x"))  # Err(error='Invalid number')
+```
+
+Callers don't pass `q`. Type checkers flag any `Result` whose error type doesn't match `Try[E]`.
+
+> **Deprecated:** `.propagate()` and `@handles_propagate` still work, but use `@propagates` for new code.
+
+See the [API Reference](docs/API.md) for available methods, decorators, helpers, and detailed usage examples.
 
 ---
 
@@ -93,7 +121,7 @@ uv run pyright
 ## Documentation
 
 - [API Reference](docs/API.md) — Public API, signatures, behavior, and usage examples.
-- [llms.txt](llms.txt) — Entry point for AI assistants and coding agents.
+- [llms.md](llms.md) — Entry point for AI assistants and coding agents.
 
 ---
 
@@ -107,7 +135,7 @@ Currently implemented:
   - [x] `Ok` and `Err` variants
   - [x] Result inspection
   - [x] Value extraction and fallbacks
-  - [x] Error propagation
+  - [x] Type-checked error propagation
   - [x] Value and error transformation
   - [x] Chaining fallible operations
   - [x] Exception conversion
