@@ -7,8 +7,8 @@ raising an exception, the function returns one of two things:
     Err(error)  - it failed, and here is why
 
 The caller then decides what to do. Check with is_ok()/is_err(), pull
-the value out with unwrap() and friends, or bubble the error up with
-propagate().
+the value out with unwrap() and friends, or use @propagates to pass the
+error up to the caller.
 
 Example:
     >>> def parse_age(text: str) -> Result[int, str]:
@@ -22,9 +22,11 @@ Example:
 """
 
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import wraps
-from typing import Callable, Never, cast
+from typing import Concatenate, Never, cast
+from warnings import deprecated
 
 
 class UnwrapError(Exception):
@@ -35,11 +37,12 @@ class UnwrapError(Exception):
 
 
 class PropagateError[E](Exception):
-    """Raised by propagate() to carry an Err's error up the call stack.
+    """Raised to carry an Err's error up to the decorator.
 
-    This is the "early return" trick: propagate() raises this exception,
-    and some code higher up catches it and turns it back into an Err.
-    The original error is stored on the .error attribute.
+    This is the "early return" trick: calling a Try (or the deprecated
+    propagate()) raises this exception, and the decorator catches it and
+    turns it back into an Err. The original error is stored on the
+    .error attribute.
     """
 
     def __init__(self, err: E) -> None:
@@ -50,6 +53,21 @@ class PropagateError[E](Exception):
         """
         self.error: E = err
         super().__init__(str(err))
+
+
+class MixedPropagateError(Exception):
+    """Raised when .propagate() is used inside a @propagates function."""
+
+    def __init__(self) -> None:
+        """Set the message explaining how to fix the mistake."""
+
+        message: str = (
+            ".propagate() was used inside a @propagates function. "
+            "Replace result.propagate() with q(result), where q is your Try argument. "
+            "If you can't switch yet, use @handles_propagate (deprecated) instead."
+        )
+
+        super().__init__(message)
 
 
 @dataclass(frozen=True, match_args=False)
@@ -64,12 +82,12 @@ class _Result[T, E]:
         E: The type of the error value (what Err holds).
     """
 
+    @deprecated("please use the new Try")
     def propagate(self) -> T:
         """Get the value if Ok, otherwise raise PropagateError.
 
-        Like Rust's `?` operator. Use it to avoid writing "if err:
-        return err" after every call. Something higher up must catch
-        PropagateError and convert it back into an Err.
+        Deprecated: use @propagates and call q(result) instead, which
+        also lets the type checker check the error type.
 
         Returns:
             The value inside Ok.
@@ -91,6 +109,9 @@ class _Result[T, E]:
     def is_ok(self) -> bool:
         """Return True if this is an Ok, False if it's an Err.
 
+        This does not narrow the type. Use match or isinstance when you
+        need what's inside.
+
         Example:
             >>> Ok(1).is_ok()
             True
@@ -101,6 +122,9 @@ class _Result[T, E]:
 
     def is_err(self) -> bool:
         """Return True if this is an Err, False if it's an Ok.
+
+        This does not narrow the type. Use match or isinstance when you
+        need what's inside.
 
         Example:
             >>> Err("bad").is_err()
@@ -205,8 +229,18 @@ class _Result[T, E]:
         raise TypeError("Neither Ok nor Err")
 
     def map[O](self, func: Callable[[T], O]) -> Result[O, E]:
-        """Transform the Ok value while leaving error results unchanged"""
+        """Transform the Ok value while leaving error results unchanged.
 
+        Args:
+            func: A function that transforms the success value.
+
+        Returns:
+            A new Ok containing the transformed value, or the original Err.
+
+        Example:
+            >>> Ok(5).map(str)
+            Ok(value='5')
+        """
 
         if isinstance(self, Err):
             return self
@@ -241,22 +275,31 @@ class _Result[T, E]:
 
         raise TypeError("Neither Ok or Err")
 
-
     def and_then[O, F](self, func: Callable[[T], Result[O, F]]) -> Result[O, E | F]:
+        """Run another fallible step on the Ok value.
+
+        Args:
+            func: Called with the Ok value. Must return a Result.
+
+        Returns:
+            Whatever func returns, or the original Err.
+
+        Example:
+            >>> Ok(5).and_then(lambda n: Ok(n + 1))
+            Ok(value=6)
+        """
         if isinstance(self, Err):
             return self
 
         if isinstance(self, Ok):
             return func(self.value)
 
-
         raise TypeError("Neither Ok or Err")
-
 
 
 @dataclass(frozen=True)
 class Ok[T](_Result[T, Never]):
-    """The success case. Holds the value that was produced"""
+    """The success case. Holds the value that was produced."""
 
     value: T
 
@@ -276,39 +319,34 @@ class Err[E](_Result[Never, E]):
         'file not found'
     """
 
-    __match_args__ = ("error", )
+    __match_args__ = ("error",)
 
     error: E = field(init=False)
 
     def __init__(self, error: E) -> None:
+        """Store the error.
+
+        Args:
+            error: The thing that went wrong.
+        """
         object.__setattr__(self, "error", error)
 
 
 # Use this in type hints: "this returns an Ok of T or an Err of E".
 # (Plain comment on purpose: a type alias can't hold a docstring.)
 type Result[T, E] = Ok[T] | Err[E]
+"""An Ok holding a T, or an Err holding an E."""
 
-
+@deprecated("This method has been deprecated, please use the new propagates decorator")
 def handles_propagate[**P, T, E](
     func: Callable[P, Result[T, E]],
 ) -> Callable[P, Result[T, E]]:
     """Catch propagated errors and convert them back into Err.
 
-    Decorate a function that returns a Result and uses propagate()
-    internally. When propagate() encounters an Err, it raises
-    PropagateError. This decorator catches that exception and returns
-    an Err containing the original error.
-
-    The decorated function retains its original parameter and return
-    type information.
-
-    Type parameters:
-        P: The decorated function's parameter specification.
-        T: The success value type returned by the decorated function.
-        E: The error type returned by the decorated function.
+    Deprecated: use @propagates instead.
 
     Args:
-        func: A function returning Result[T, E].
+        func: A function returning Result[T, E] that uses propagate().
 
     Returns:
         A wrapped function with the same signature and return type.
@@ -319,8 +357,7 @@ def handles_propagate[**P, T, E](
 
     Important:
         Any PropagateError raised inside the decorated function is
-        assumed to contain an error of type E. Python cannot statically
-        enforce this assumption.
+        assumed to contain an error of type E. This is not checked.
 
     Example:
         >>> @handles_propagate
@@ -346,9 +383,96 @@ def handles_propagate[**P, T, E](
     return wrapper
 
 
+class Try[E]:
+    """Unwraps Results inside a @propagates function.
+
+    The decorator creates one and passes it in as the first argument.
+    You only write Try[E] in the type hint, where E is your error type.
+    """
+
+    def __init__(self) -> None:
+        """Start with an empty list of propagated errors."""
+        self.errors: list[E] = []
+
+    def __call__[T](self, result: Result[T, E]) -> T:
+        """Return the Ok value, or stop the function on an Err.
+
+        Args:
+            result: A Result whose error type matches this Try.
+
+        Returns:
+            The value inside Ok.
+
+        Raises:
+            PropagateError: If result is an Err. @propagates catches it.
+        """
+        if isinstance(result, Ok):
+            return result.value
+        else:
+            self.errors.append(result.error)
+            raise PropagateError(result.error)
+
+
+def propagates[**P, T, E](
+    func: Callable[Concatenate[Try[E], P], Result[T, E]],
+) -> Callable[P, Result[T, E]]:
+    """Let a function exit early with an Err by calling q(result).
+
+    The function takes a Try[E] as its first parameter. Callers don't
+    pass it. Type checkers flag Results with the wrong error type.
+
+    Args:
+        func: A function taking a Try[E] first and returning Result[T, E].
+
+    Returns:
+        The wrapped function, without the Try parameter.
+
+    Raises:
+        MixedPropagateError: If .propagate() raised inside the function.
+
+    Example:
+        >>> @propagates
+        ... def double(q: Try[str], r: Result[int, str]) -> Result[int, str]:
+        ...     return Ok(q(r) * 2)
+        >>> double(Ok(5))
+        Ok(value=10)
+    """
+
+    @wraps(func)
+    def wrapper(
+        *args: P.args,
+        **kwargs: P.kwargs,
+    ) -> Result[T, E]:
+        q = Try[E]()
+        try:
+            return func(q, *args, **kwargs)
+        except PropagateError:
+            if not q.errors:
+                raise MixedPropagateError
+            return Err(q.errors[-1])
+
+    return wrapper
+
+
 def catches[**P, T, E: Exception](
     *exceptions: type[E],
 ) -> Callable[[Callable[P, T]], Callable[P, Result[T, E]]]:
+    """Turn the listed exceptions into Err and normal returns into Ok.
+
+    Args:
+        *exceptions: The exception types to catch. Any other exception
+            is raised as usual.
+
+    Returns:
+        A decorator that makes a function return a Result.
+
+    Example:
+        >>> @catches(ValueError)
+        ... def parse(text: str) -> int:
+        ...     return int(text)
+        >>> parse("5")
+        Ok(value=5)
+    """
 
     def decorator(func: Callable[P, T]) -> Callable[P, Result[T, E]]:
 
@@ -369,10 +493,32 @@ def catches[**P, T, E: Exception](
 
 
 def from_optional[T, E](value: T | None, err: E) -> Result[T, E]:
+    """Turn a value that might be None into a Result.
+
+    Args:
+        value: The value to check.
+        err: The error to use if value is None.
+
+    Returns:
+        Err(err) if value is None, otherwise Ok(value).
+
+    Example:
+        >>> from_optional(None, "missing")
+        Err(error='missing')
+    """
     if value is None:
         return Err(err)
 
     return Ok(value)
 
 
-__all__ = ["Result", "Ok", "Err", "handles_propagate", "catches", "from_optional"]
+__all__ = [
+    "Err",
+    "Ok",
+    "Result",
+    "catches",
+    "from_optional",
+    "handles_propagate",
+    "Try",
+    "propagates",
+]
