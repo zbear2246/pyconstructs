@@ -121,7 +121,7 @@ uv run pyright
 ## Documentation
 
 - [API Reference](docs/API.md) — Public API, signatures, behavior, and usage examples.
-- [llms.md](llms.md) — Entry point for AI assistants and coding agents.
+- [llms.txt](llms.txt) — Entry point for AI assistants and coding agents.
 
 ---
 
