@@ -516,9 +516,9 @@ __all__ = [
     "Err",
     "Ok",
     "Result",
+    "Try",
     "catches",
     "from_optional",
     "handles_propagate",
-    "Try",
     "propagates",
 ]
