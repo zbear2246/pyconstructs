@@ -52,7 +52,9 @@ match result:
 
 #### `@propagates`
 
-Inspired by Rust's `?` operator. The decorator passes your function a `Try[E]` as its first argument. Calling it gives you the `Ok` value, or returns the `Err` from your function early.
+Inspired by Rust's `?` operator.
+
+The decorator passes your function a `Try[E]` as its first argument. Calling it gives you the `Ok` value, or returns the `Err` from your function early.
 
 ```python
 from pyconstructs.pyresult import Err, Ok, Result, Try, propagates
@@ -78,7 +80,66 @@ Callers don't pass `q`. Type checkers flag any `Result` whose error type doesn't
 
 > **Deprecated:** `.propagate()` and `@handles_propagate` still work, but use `@propagates` for new code.
 
-See the [API Reference](docs/API.md) for available methods, decorators, helpers, and detailed usage examples.
+See the [pyresult API Reference](docs/pyresult.md).
+
+### Collection-related
+
+#### `NonEmpty`
+
+A generic sequence that guarantees it always contains at least one element.
+
+Unlike ordinary Python sequences, a `NonEmpty` cannot be constructed without providing an initial element.
+
+It supports indexing, slicing, iteration, mutation, and searching.
+
+```python
+from pyconstructs.pycollections import NonEmpty
+
+
+numbers = NonEmpty(1, (2, 3))
+
+numbers.append(4)
+
+print(numbers[-1])  # 4
+
+removed = numbers.pop()
+print(removed)  # 4
+```
+
+Removing the final remaining element raises an `IndexError` to preserve the non-empty guarantee.
+
+See the [pycollections API Reference](docs/pycollections.md).
+
+### Comparison
+
+#### `Ordering`
+
+Inspired by Rust's [`std::cmp::Ordering`](https://doc.rust-lang.org/std/cmp/enum.Ordering.html).
+
+`Ordering` represents the relationship between two values using three possible outcomes:
+
+- `LESS` — The first value is less than the second.
+- `EQUAL` — Both values are equal.
+- `GREATER` — The first value is greater than the second.
+
+```python
+from pyconstructs.pycmp import Ordering, compare
+
+
+result = compare(10, 20)
+
+match result:
+    case Ordering.LESS:
+        print("Less")
+
+    case Ordering.EQUAL:
+        print("Equal")
+
+    case Ordering.GREATER:
+        print("Greater")
+```
+
+See the [pycmp API Reference](docs/pycmp.md).
 
 ---
 
@@ -120,7 +181,7 @@ uv run pyright
 
 ## Documentation
 
-- [API Reference](docs/API.md) — Public API, signatures, behavior, and usage examples.
+- [API Reference](docs/API.md) — Module documentation index.
 - [llms.txt](llms.txt) — Entry point for AI assistants and coding agents.
 
 ---
@@ -141,5 +202,14 @@ Currently implemented:
   - [x] Exception conversion
   - [x] Optional value conversion
   - [x] Structural pattern matching
+- [x] Collection-related `NonEmpty`
+  - [x] Non-empty construction
+  - [x] Integer indexing and slicing
+  - [x] Sequence compatibility
+  - [x] Append and pop
+  - [x] Element searching
+- [x] Rust-inspired `Ordering`
+  - [x] Three-way comparison representation
+  - [x] Numeric comparison function
 
 More constructs and ideas will be added as the project grows.

@@ -1,3 +1,3 @@
-from pyconstructs import pyresult
+from pyconstructs import pyresult, pycollections, pycmp
 
-__all__ = ["pyresult"]
+__all__ = ["pyresult", "pycmp", "pycollections"]

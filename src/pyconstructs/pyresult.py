@@ -337,6 +337,7 @@ class Err[E](_Result[Never, E]):
 type Result[T, E] = Ok[T] | Err[E]
 """An Ok holding a T, or an Err holding an E."""
 
+
 @deprecated("This method has been deprecated, please use the new propagates decorator")
 def handles_propagate[**P, T, E](
     func: Callable[P, Result[T, E]],

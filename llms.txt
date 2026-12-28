@@ -5,10 +5,9 @@
 
 ## Project Overview
 
-pyconstructs is a collection of programming constructs inspired by
-features and patterns found in other programming languages.
-
-Currently implemented constructs are inspired by Rust.
+pyconstructs is a collection of programming constructs, tools, and
+ideas inspired by features and patterns found in other programming
+languages.
 
 The project emphasizes:
 - Python-native implementations.
@@ -16,18 +15,57 @@ The project emphasizes:
 - Simplicity and practicality.
 - Adapting concepts rather than reproducing foreign language syntax.
 
-## Error Propagation
+The project targets Python 3.14 and newer.
 
-- Use `@propagates` with a `Try[E]` first parameter, and call `q(result)`.
-- `.propagate()` and `@handles_propagate` are deprecated. Don't use them in new code.
+## Current Constructs
+
+### Result
+
+Rust-inspired error handling.
+
+- `Result[T, E]` represents success or failure.
+- `Ok[T]` represents a successful result.
+- `Err[E]` represents an unsuccessful result.
+- `@propagates` provides type-checked error propagation.
+- `@catches` converts selected exceptions into `Err`.
+- `from_optional()` converts optional values into results.
+
+Use `@propagates` with a `Try[E]` first parameter, and call `q(result)`.
+
+`.propagate()` and `@handles_propagate` are deprecated.
+
+### NonEmpty
+
+A generic sequence that guarantees it always contains at least one element.
+
+- Supports positive and negative indexing.
+- Slicing returns a regular tuple.
+- Supports iteration and sequence operations.
+- Supports appending and removing elements.
+- Prevents removal of the final element.
+- Provides non-throwing element searching through `find_index()`.
+
+### Ordering
+
+A Rust-inspired three-way comparison representation.
+
+- `Ordering.LESS`
+- `Ordering.EQUAL`
+- `Ordering.GREATER`
+
+`compare()` compares two supported numeric values and returns an `Ordering`.
+
+The runtime implementation also accepts booleans because they are subclasses of integers in Python.
 
 ## API Reference
 
-- [API Reference](docs/API.md): Complete reference for the currently
-  implemented public API, including types, methods, decorators,
-  helpers, signatures, and behavioral guarantees.
+The API is organized by module.
+
+- [API Index](docs/API.md)
+- [pyresult](docs/pyresult.md)
+- [pycollections](docs/pycollections.md)
+- [pycmp](docs/pycmp.md)
 
 ## Project Information
 
-- [README](README.md): Project introduction, philosophy, examples,
-  and development information.
+- [README](README.md): Project introduction, philosophy, examples, and development information.
