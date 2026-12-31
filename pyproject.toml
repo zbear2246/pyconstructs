@@ -8,12 +8,11 @@ requires-python = ">=3.14"
 dependencies = []
 
 [build-system]
-requires = ["uv_build>=0.13.6,<0.14.0"]
-build-backend = "uv_build"
+requires = ["maturin>=1.17,<2.0"]
+build-backend = "maturin"
 
 [dependency-groups]
 dev = ["pyright>=1.1.414", "pytest>=9.2.0"]
-
 
 [tool.pyright]
 typeCheckingMode = "strict"
@@ -28,3 +27,9 @@ indent-style = "space"
 line-ending = "lf"
 skip-magic-trailing-comma = false
 docstring-code-format = true
+
+[tool.maturin]
+manifest-path = "rust/Cargo.toml"
+python-source = "src"
+module-name = "pyconstructs._native"
+bindings = "pyo3"
